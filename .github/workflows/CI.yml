@@ -35,6 +35,9 @@ jobs:
         exclude:
           - os: macOS-latest
             arch: x86
+          - os: windows-latest # no 32-bit Windows builds since 1.14.0-beta2
+            arch: x86
+            version: 'pre'
     steps:
       - uses: actions/checkout@v6
       - uses: julia-actions/setup-julia@v3
