@@ -65,7 +65,7 @@ all(std(X; dims=[1, 2]) .≈ 1) # true
 
 ## Normalization methods
 
-Any of these normalizations will work in place of `ZScore` in the examples above:
+Any of these normalizations will work in place of `ZScore` in the examples above, except that `OutlierSuppress` cannot be denormalized:
 | Normalization | Formula | Description |
 |--|--| -- |
 | `ZScore` | $(x - \mu)/\sigma$ | Subtract the mean and scale by the standard deviation (aka standardization) |
@@ -90,7 +90,7 @@ Any concrete modifier type `Modifier <: AbstractModifier` (for example, `NaNSafe
     N = NaNSafe{ZScore} # A combined type with a free `eltype` of `Any`
     N = NaNSafe{ZScore{Float64}} # A concrete `eltype` of `Float64`
 ```
-Any `AbstractNormalization` can be used in the same way as an `AbstractModifier`.
+Any `AbstractModifier` can be used in the same way as an `AbstractNormalization`.
 
 ### NaN-safe normalizations
 If the input array contains any `NaN` values, the ordinary normalizations given above will fit with `NaN` parameters and return `NaN` arrays.
@@ -107,9 +107,9 @@ The `Mixed` modifier defaults to the behavior of `Robust` but uses the regular p
 The following are common methods defined for all `AbstractNormalization` subtypes and instances.
 
 ### Type traits
-- `Normalization.estimators(N::Union{<:AbstractNormalization,Type{<:AbstractNormalization}})` returns the estimators `N` as a tuple of functions
-- `forward(N::Union{<:AbstractNormalization,Type{<:AbstractNormalization}})` returns the forward normalization function (e.g. $x$ -> $(x - \mu) / \sigma$ for the `ZScore`)
-- `inverse(N::Union{<:AbstractNormalization,Type{<:AbstractNormalization}})` returns the inverse normalization function e.g. `forward(N)(ps...) |> InverseFunctions.inverse`
+- `Normalization.estimators(N::Union{<:AbstractNormalization,Type{<:AbstractNormalization}})` returns the estimators of `N` as a tuple of functions
+- `Normalization.forward(N::Union{<:AbstractNormalization,Type{<:AbstractNormalization}})` returns the formula of the normalization, as a function of its parameters, one number from each estimator (e.g. `Normalization.forward(ZScore)(μ, σ)` is $x$ -> $(x - \mu) / \sigma$)
+- `Normalization.inverse(N::Union{<:AbstractNormalization,Type{<:AbstractNormalization}})` returns the inverse formula in the same way: `Normalization.inverse(N)(ps...)` is `Normalization.forward(N)(ps...) |> InverseFunctions.inverse`. `OutlierSuppress` and `MinMaxClip` have no inverse.
 - `eltype(N::Union{<:AbstractNormalization,Type{<:AbstractNormalization}})` returns the eltype of the normalization parameters
 
 ### Concrete properties
