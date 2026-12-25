@@ -66,10 +66,10 @@ denormalize!(Y, N) # Denormalizes in-place, updating Y
 
 ## Properties and traits
 ### Type traits
-- `Normalization.estimators(N::Union{<:AbstractNormalization,Type{<:AbstractNormalization})` returns the estimators `N` as a tuple of functions
-- `forward(N::Union{<:AbstractNormalization,Type{<:AbstractNormalization})` returns the forward normalization function (e.g. x-> x - 𝜇 / 𝜎 for the `ZScore`)
-- inverse(N::Union{<:AbstractNormalization,Type{<:AbstractNormalization}})` returns the inverse normalization function e.g. `forward(N)(ps...) |> InverseFunctions.inverse`
-- `eltype(N::Union{<:AbstractNormalization,Type{<:AbstractNormalization})` returns the eltype of the normalization parameters
+- `Normalization.estimators(N::Union{<:AbstractNormalization,Type{<:AbstractNormalization}})` returns the estimators of `N` as a tuple of functions
+- `Normalization.forward(N::Union{<:AbstractNormalization,Type{<:AbstractNormalization}})` returns the formula of the normalization, as a function of its parameters, one number from each estimator (e.g. `Normalization.forward(ZScore)(𝜇, 𝜎)` is x -> (x - 𝜇) / 𝜎)
+- `Normalization.inverse(N::Union{<:AbstractNormalization,Type{<:AbstractNormalization}})` returns the inverse formula in the same way: `Normalization.inverse(N)(ps...)` is `Normalization.forward(N)(ps...) |> InverseFunctions.inverse`. `OutlierSuppress` and `MinMaxClip` have no inverse.
+- `eltype(N::Union{<:AbstractNormalization,Type{<:AbstractNormalization}})` returns the eltype of the normalization parameters
 
 ### Concrete properties
 - `Normalization.dims(N::<:AbstractNormalization)` returns the dimensions of the normalization. The dimensions are determined by `dims` and correspond to the mapped slices of the input array.
