@@ -204,7 +204,7 @@ fit(N::AbstractNormalization, X::AbstractArray{A}; dims=Normalization.dims(N)) w
 # * Normalizations
 const IntegerArray = AbstractArray{<:Union{Missing,Integer}}
 _widen(x) = x
-_widen(x::Base.BitInteger64) = widen(x)
+_widen(x::Base.BitInteger) = widen(x)
 _widen(p::AbstractArray) = p
 _widen(p::IntegerArray) = map(_widen, p)
 mapparams(X, T) = X isa IntegerArray ? params(T) : map(_widen, params(T)) # Differences of e.g. Int8 parameters can overflow
@@ -227,7 +227,7 @@ function _floatcopy(X::IntegerArray)
 end
 
 function normalize(X, T::AbstractNormalization; kwargs...)
-    X isa IntegerArray && !isfit(T) && eltype(T) == eltype(X) && fit!(T, copy(X)) # `fit!` needs matching eltypes
+    isempty(kwargs) && X isa IntegerArray && !isfit(T) && eltype(T) == eltype(X) && fit!(T, copy(X)) # `fit!` needs matching eltypes
     Y = _floatcopy(X)
     normalize!(Y, T; kwargs...)
     return Y

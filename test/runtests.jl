@@ -664,18 +664,26 @@ end
         @test x == y
     end
     @test normalize([1, 2, 3], Center) isa Vector{Float64}
+    @test normalize(1:3, Center) isa Vector{Float64}
     @test normalize(1:3, Center) == [-1, 0, 1]
+    @test params(fit(Robust{ZScore}, [1, 2, 4, 9])) == params(fit(Robust{ZScore}, [1.0, 2.0, 4.0, 9.0]))
     @test isequal(normalize([1, missing, 4], Center{Float64}(nothing, ([1.0],))), [0, missing, 3])
     T = Center{Int}()
     @test normalize([1, 2, 3], T) == [-1, 0, 1]
     @test params(T) == ([2],)
+    T = Center{Int}()
+    @test_throws MethodError normalize([1 3; 3 5], T; dims=1)
+    @test !isfit(T)
 
     # Parameters fitted to integers do not overflow
-    for x in (Int8[-100, 0, 100], [typemin(Int), 0, typemax(Int)]), N in (MinMax, NaNSafe{MinMax})
+    for x in (Int8[-100, 0, 100], [typemin(Int), 0, typemax(Int)], Int128[typemin(Int128), 0, typemax(Int128)]), N in (MinMax, NaNSafe{MinMax})
         T = fit(N, x)
         @test normalize(x, T) ≈ [0, 0.5, 1]
         @test denormalize([0, 0.5, 1], T) ≈ x
     end
+
+    x = [1 missing; 3 4]
+    @test isequal(normalize(x, fit(MinMax, x; dims=1)), [0 missing; 1 missing])
 
     # In place, integers are not converted
     x = [1, 2, 3]
