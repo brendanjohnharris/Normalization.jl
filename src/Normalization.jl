@@ -132,6 +132,7 @@ function _mapdims!(zs::Slices{<:AbstractArray}, f, xs::Slices{<:AbstractArray}, 
     end
 end
 function mapdims!(z, f, x::AbstractArray{T, n}, y; dims) where {T, n}
+    length(z) == length(x) || throw(DimensionMismatch("Input and output must have the same length"))
     isnothing(dims) && (dims = 1:n)
      max(dims...) <= n || error("A chosen dimension is greater than the number of dimensions of the reference array")
     unique(dims) == [dims...] || error("Repeated dimensions")
@@ -144,6 +145,7 @@ function mapdims!(z, f, x::AbstractArray{T, n}, y; dims) where {T, n}
     xs = eachslice(x; dims=negs)
     zs = eachslice(z; dims=negs)
     ys = eachslice.(y; dims=negs)
+    length(zs) == length(xs) || throw(DimensionMismatch("Input and output must have the same number of slices"))
     _mapdims!(zs, f, xs, ys)
 end
 

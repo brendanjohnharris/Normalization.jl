@@ -45,6 +45,25 @@ end
     @test X ≈ _X .^ 2 .+ Y .^ 2
 end
 
+@testitem "Mismatched sizes" setup = [Setup] begin
+    x = [1.0, 2.0, 3.0]
+    T = fit(Center, x)
+    for z in (zeros(2), zeros(4))
+        @test_throws DimensionMismatch normalize!(z, x, T)
+        @test_throws DimensionMismatch denormalize!(z, x, T)
+        @test all(iszero, z)
+    end
+    z = zeros(3, 1)
+    normalize!(z, x, T)
+    @test vec(z) == [-1, 0, 1]
+
+    X = [1.0 2.0; 3.0 4.0; 5.0 9.0]
+    @test_throws DimensionMismatch normalize!(zeros(2, 3), X, fit(Center, X; dims=1))
+    Z = zeros(3, 2, 1)
+    normalize!(Z, X, fit(Center, X; dims=1))
+    @test Z[:, :, 1] == normalize(X, Center; dims=1)
+end
+
 @testitem "Constructor" setup = [Setup] begin
     p = ([0], [1])
     dims = 1
