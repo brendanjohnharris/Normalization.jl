@@ -114,14 +114,14 @@ isfit(::Type{N}) where {N<:AbstractNormalization} = false
 dims(N::AbstractNormalization) = N.dims
 params(N::AbstractNormalization) = N.p
 normalization(N::AbstractNormalization) = N
-isfit(T::AbstractNormalization) = !all(isempty, params(T))
+isfit(T::AbstractNormalization) = !any(isempty, params(T))
 
 # * Mutators
 function dims!(N::AbstractNormalization, ds)
     normalization(N).dims = ds
 end
 function params!(N::AbstractNormalization, ps)
-    all(x->x==ps[1], length.(ps)) && error("Inconsistent parameter dimensions")
+    all(p -> size(p) == size(first(ps)), ps) || error("Inconsistent parameter dimensions")
     normalization(N).p = ps
 end
 

@@ -918,3 +918,11 @@ end
     @test_throws DimensionMismatch fit(ZScore, x; dims=0)
     @test_throws "Repeated dimensions" fit(ZScore, x; dims=(1, 1))
 end
+
+@testitem "Consistent parameter shapes" setup = [Setup] begin
+    T = ZScore(nothing, ([1.], Float64[]))
+    @test !isfit(T)
+    p = (zeros(1, 2), zeros(2, 1))
+    @test_throws "Inconsistent parameter dimensions" Normalization.params!(T, p)
+    @test_throws "Inconsistent parameter dimensions" Robust{ZScore}(1, p)
+end

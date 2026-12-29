@@ -38,7 +38,7 @@ forward(::Type{N}) where {N<:AbstractModifier} = N |> normalization |> forward
 estimators(::Type{ℳ}) where {ℳ<:AbstractModifier} = error("Estimators undefined for $ℳ")
 
 function (::Type{M})(dims, p::Tuple{Vararg{A}}) where {T,M<:AbstractModifier,A<:AbstractArray{T}}
-    (length(unique(length.(p))) == 1) || throw(error("Inconsistent parameter dimensions"))
+    all(x -> size(x) == size(first(p)), p) || error("Inconsistent parameter dimensions")
     norm = normalization(M)(dims, p) # * Should cascade for nested modifiers
     return M(norm)
 end
