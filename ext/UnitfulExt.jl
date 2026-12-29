@@ -1,10 +1,10 @@
 module UnitfulExt
 using Unitful
-import Normalization: normalize, normalize!, denormalize, denormalize!, AbstractNormalization, params, params!, dims, NotFitError, mapdims!, forward, inverse, estimators, fit, dimparams, negdims
+import Normalization: normalize, normalize!, denormalize, denormalize!, AbstractNormalization, params, params!, dims, NotFitError, mapdims!, forward, inverse, estimators, fit, dimparams, negdims, _matchfloat
 
 function fit(::Type{𝒯}, X::AbstractArray{A}; kwargs...) where {A<:Quantity,𝒯<:AbstractNormalization}
     pu = map(estimators(𝒯)) do f
-        f(X[1:5]) # A little slice to get the right eltype
+        f(X[1:min(5, end)]) # A little slice to get the right eltype
     end
     fit(𝒯{eltype(pu)}, X; kwargs...)
 end
@@ -19,7 +19,7 @@ end
 function normalize(X::AbstractArray{<:Quantity}, T::AbstractNormalization; kwargs...)
     # * Infer the units by applying one element
     pu = map(estimators(T)) do f
-        f(X[1:5]) # A little slice to get the right eltype
+        f(X[1:min(5, end)]) # A little slice to get the right eltype
     end
     u = forward(T)(pu...)(first(X)) |> eltype
     Y = similar(X, u)
@@ -33,5 +33,7 @@ function denormalize(X::AbstractArray, T::AbstractNormalization{<:Quantity}; kwa
     denormalize!(Y, X, T; kwargs...)
     return Y
 end
+
+_matchfloat(::Type{<:Union{Missing,Quantity{T}}}, y::Quantity) where {T<:AbstractFloat} = convert(T, ustrip(y)) * unit(y)
 
 end # module

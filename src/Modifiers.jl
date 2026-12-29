@@ -54,8 +54,10 @@ end
 
 function _iqr(x)
     l, u = quantile(x, (0.25, 0.75))
-    (u - l) / 1.35 # ? Divide by 1.35 so that std(x) ≈ _iqr(x) when x contains normally distributed values
+    _matchfloat(eltype(x), (u - l) / 1.35) # ? Divide by 1.35 so that std(x) ≈ _iqr(x) when x contains normally distributed values
 end
+_matchfloat(T, y) = y
+_matchfloat(::Type{T}, y::AbstractFloat) where {T<:Union{Missing,AbstractFloat}} = convert(nonmissingtype(T), y) # Keep Float32
 
 robust(::typeof(mean)) = median
 robust(::typeof(std)) = _iqr # * Can define other robust methods if needed

@@ -674,6 +674,62 @@ end
     @test denormalize(y, T) ≈ x
 end
 
+@testitem "Integer arrays" setup = [Setup] begin
+    for x in ([1, 2, 4, 9], Int8[1, 2, 4, 9], UInt8[1, 2, 4, 9], [true, false, true, true], [1 2; 4 9]), N in (ZScore, HalfZScore, Sigmoid, MinMax, Center, UnitEnergy, UnitPower, MinMaxClip, Robust{ZScore}, Mixed{ZScore}, NaNSafe{ZScore})
+        y = copy(x)
+        @test @inferred(normalize(x, N)) == normalize(float(x), N)
+        @test normalize(x, N; dims=1) ≈ normalize(float(x), N; dims=1) nans = true
+        @test normalize(x, fit(N, float(x))) == normalize(float(x), N)
+        @test x == y
+    end
+    @test normalize([1, 2, 3], Center) isa Vector{Float64}
+    @test normalize(1:3, Center) isa Vector{Float64}
+    @test normalize(1:3, Center) == [-1, 0, 1]
+    @test params(fit(Robust{ZScore}, [1, 2, 4, 9])) == params(fit(Robust{ZScore}, [1.0, 2.0, 4.0, 9.0]))
+    @test isequal(normalize([1, missing, 4], Center{Float64}(nothing, ([1.0],))), [0, missing, 3])
+    T = Center{Int}()
+    @test normalize([1, 2, 3], T) == [-1, 0, 1]
+    @test params(T) == ([2],)
+    T = Center{Int}()
+    @test_throws MethodError normalize([1 3; 3 5], T; dims=1)
+    @test !isfit(T)
+
+    # Parameters fitted to integers do not overflow
+    for x in (Int8[-100, 0, 100], [typemin(Int), 0, typemax(Int)], Int128[typemin(Int128), 0, typemax(Int128)]), N in (MinMax, NaNSafe{MinMax})
+        T = fit(N, x)
+        @test normalize(x, T) ≈ [0, 0.5, 1]
+        @test denormalize([0, 0.5, 1], T) ≈ x
+    end
+
+    x = [1 missing; 3 4]
+    @test isequal(normalize(x, fit(MinMax, x; dims=1)), [0 missing; 1 missing])
+
+    # In place, integers are not converted
+    x = [1, 2, 3]
+    normalize!(x, Center)
+    @test x == [-1, 0, 1]
+    @test_throws InexactError normalize!([1, 2, 4], MinMax)
+end
+
+@testitem "Float32 modifiers" setup = [Setup] begin
+    using Unitful
+    x = Float32[1, 2, 4, 9, 16, 3]
+    for N in (ZScore, Sigmoid), M in (Robust{N}, Mixed{N}, NaNSafe{Robust{N}}), X in (x, x * u"m", Union{Missing,Float32}[x...])
+        T = fit(M, X)
+        @test all(p -> typeof(ustrip(only(p))) == Float32, params(T))
+        @test normalize(X, T) ≈ normalize(Float64.(x), M)
+        @test eltype(normalize(X, T)) <: Union{Missing,Float32}
+    end
+end
+
+@testitem "Short unitful arrays" setup = [Setup] begin
+    using Unitful
+    for n in 1:6, N in (ZScore, MinMax, Center, UnitPower, Robust{ZScore})
+        x = (1.0:n) .^ 2
+        @test normalize(x * u"m", N) |> ustrip ≈ normalize(collect(x), N) nans = true
+    end
+end
+
 @testitem "StatsBase comparison" setup = [Setup] begin
     X = rand(1000, 50)
     Y = normalize(X, ZScore; dims=1)
