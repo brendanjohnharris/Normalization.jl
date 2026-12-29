@@ -49,6 +49,7 @@ normalize(X, ZScore; dims=1) # For convenience, fits and then normalizes
 ```
 Integer inputs use `float(eltype(X))` by default. Float32 inputs keep Float32 precision.
 For integer data, use `normalize(X, N)` or supply a floating-point destination to `normalize!(Y, X, N)`.
+An integer destination throws an error, and stays unchanged, unless every result is an integer.
 
 For most normalizations, there is a corresponding denormalization that
 transforms data to the original space.

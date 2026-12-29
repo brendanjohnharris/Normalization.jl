@@ -23,6 +23,7 @@ end
 function rootenergy(x::RegularArray)
     dx = map(step, lookup(x)) |> prod # Total step element volume
     T = Normalization._scalartype(x)
-    sqrt(sum(map(Normalization.square, x)) * Normalization._step(T, dx))
+    s = isempty(x) ? sum(map(Normalization.square, x)) : sum(Normalization.square ∘ Normalization._float, x)
+    sqrt(s * Normalization._step(T, dx))
 end
 end # module

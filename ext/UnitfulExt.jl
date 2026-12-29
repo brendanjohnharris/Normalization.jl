@@ -1,8 +1,10 @@
 module UnitfulExt
 using Unitful
-import Normalization: estimators, forward, _isinteger, _nonnan, _estimate, _outputtype, _paramtype, _step, params, std
+import Normalization: estimators, forward, _isinteger, _float, _isin, _nonnan, _estimate, _outputtype, _paramtype, _step, params, std
 
 _isinteger(::Type{T}) where {T<:Union{Missing,Quantity{<:Integer}}} = T !== Missing
+_float(x::Quantity{<:Integer}) = float(x)
+_isin(v, ::Type{A}) where {T<:Integer,A<:Quantity{T}} = _isin(ustrip(unit(A), v), T)
 _nonnan(x::AbstractArray{<:Quantity}) = filter(!isnan, x) # Statistics.std needs an array for quantities
 _estimate(::typeof(std), x::AbstractArray{Q}) where {Q<:Union{Missing,Quantity}} = isempty(x) ? zero(Q) / 0 : std(x)
 _step(T, dx::Quantity) = convert(Quantity{T}, dx)

@@ -901,3 +901,36 @@ end
     @test normalize(a, ZScore) isa Vector{Rational{Int}}
     @test normalize(a, MinMax) == [1, 1//3, 0]
 end
+
+@testitem "Integer destinations" setup = [Setup] begin
+    for (x, N, d) in (([1, 2, 4], MinMax, nothing), ([0 1; 1 3; 2 4], MinMax, 1), ([1, 2, 4]u"m", Center, nothing))
+        y = copy(x)
+        @test_throws "Convert the array with `float(x)`" normalize!(y, N; dims=d)
+        @test y == x # Nothing is written
+    end
+    x = [0 1; 4 1; 0 3]
+    @test normalize!(x, MinMax; dims=1) === nothing
+    @test x == [0 0; 1 0; 0 1]
+    z = Int8[0, 0]
+    @test_throws ArgumentError denormalize!(z, [0., 1.], fit(MinMax, [0., 200.])) # Out of range
+    @test iszero(z)
+    a = Union{Missing,Int}[1, missing, 3]
+    normalize!(a, Center{Float64}(nothing, ([2.],)))
+    @test isequal(a, [-1, missing, 1])
+    b = DataFrame(a=Float32[1, 2, 4], b=[3, 4, 6])
+    @test_throws ArgumentError normalize!(b, ZScore; dims=1)
+    @test b.a == [1, 2, 4]
+end
+
+@testitem "Integer data is not copied" setup = [Setup] begin
+    x = repeat([0, 1], 10^5)
+    z = float(x)
+    f(z, x, N) = @allocated normalize!(z, x, N)
+    for N in (ZScore, MinMax, UnitEnergy, UnitPower)
+        f(z, x, N)
+        @test f(z, x, N) < sizeof(x) / 10
+    end
+    f(x, x, MinMax)
+    @test f(x, x, MinMax) < sizeof(x) / 10
+    @test x == repeat([0, 1], 10^5)
+end

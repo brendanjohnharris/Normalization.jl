@@ -58,6 +58,7 @@ normalize(X, ZScore; dims=1) # For convenience, fits and then normalizes
 ```
 Integer inputs use `float(eltype(X))` by default. Float32 inputs keep Float32 precision.
 For integer data, use `normalize(X, N)` or supply a floating-point destination to `normalize!(Y, X, N)`.
+An integer destination throws an error, and stays unchanged, unless every result is an integer.
 
 For most normalizations, there is a corresponding denormalization that
 transforms data to the original space.
@@ -134,15 +135,30 @@ function _mapdims!(zs::Slices{<:AbstractArray}, f, xs::Slices{<:AbstractArray}, 
         __mapdims!(zs[i], f, xs[i], y)
     end
 end
+
+# * Integer destinations: check every result before writing any, without a temporary array
+_fits(A, v) = ismissing(v) ? Missing <: A : _isin(v, nonmissingtype(A))
+_isin(v, ::Type{A}) where {A} = isinteger(v) && (A <: BigInt || !isconcretetype(A) || typemin(A) <= v <= typemax(A))
+_integererror() = throw(ArgumentError("Some results do not fit in an integer array. Convert the array with `float(x)` first, or use `normalize(x, N)`, which returns a new array."))
+function _checkinteger(::Type{A}, f, x, ys) where {A}
+    slices = CartesianIndices(first(ys)) # Parameters have size 1 along normalized dimensions
+    for i in slices
+        g = f(map(y -> y[i], ys)...)
+        js = CartesianIndices(map((j, m, n) -> m == n ? (j:j) : (1:n), Tuple(i), size(slices), size(x)))
+        all(j -> _fits(A, g(x[j])), js) || _integererror()
+    end
+end
+
 function mapdims!(z, f, x::AbstractArray{T, n}, y; dims) where {T, n}
     isnothing(dims) && (dims = 1:n)
     all(<=(n), dims) || error("A chosen dimension is greater than the number of dimensions of the reference array")
     unique(dims) == [dims...] || error("Repeated dimensions")
-    length(dims) == n && return __mapdims!(z, f, x, y) # ? Shortcut for global normalisation
     all(all(size.(y, i) .== 1) for i ∈ dims) || error("Inconsistent dimensions; dimensions $dims must have size 1")
 
     negs = negdims(dims, n)
     all(all(size(x, i) .== size.(y, i)) for i ∈ negs) || error("Inconsistent dimensions; dimensions $negs must have size $(size(x)[collect(negs)])")
+    _isinteger(eltype(z)) && _checkinteger(eltype(z), f, x, y)
+    isempty(negs) && return __mapdims!(z, f, x, y) # ? Shortcut for global normalisation
 
     xs = eachslice(x; dims=negs)
     zs = eachslice(z; dims=negs)
@@ -179,16 +195,18 @@ _isinteger(::Type{T}) where {T} = T <: Union{Missing,Integer} && T !== Missing
 _floattype(A) = _isinteger(A) ? float(A) : A
 _scalartype(x) = eltype(x) === Any ? Float64 : typeof(float(real(one(eltype(x)))))
 _estimate(f, x) = f(x)
+_float(x) = x
+_float(x::Integer) = float(x)
 
 function _estimates(T, X, dims)
     dims, nps = dimparams(dims, X)
-    _isinteger(eltype(X)) && (X = float(X)) # Avoid overflow before reductions such as sum(abs2, X)
     Xs = eachslice(X; dims=negdims(dims, ndims(X)), drop=false)
     return dims, _estimates(estimators(T), Xs, nps)
 end
 function _estimates(fs::Tuple, Xs::Slices, nps)
     map(fs) do f
-        reshape(map(x -> _estimate(f, x), Xs), nps...)
+        p = reshape(map(x -> _estimate(f, x), Xs), nps...)
+        _isinteger(eltype(p)) ? float(p) : p # Such as the minimum of integers
     end
 end
 
