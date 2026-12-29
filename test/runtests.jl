@@ -896,8 +896,10 @@ end
     x = sparse([1.0 0; 0 2; 3 0])
     @test normalize(x, ZScore) ≈ normalize(Matrix(x), ZScore)
     a = [1//2, 1//3, 1//4]
-    @test normalize(a, ZScore) isa Vector{Rational{Int}}
+    @test normalize(a, ZScore) isa Vector{Float64}
     @test normalize(a, MinMax) == [1, 1//3, 0]
+    @test normalize(a, MinMax) isa Vector{Rational{Int}}
+    @test denormalize(normalize(a, Robust{ZScore}), fit(Robust{ZScore}, a)) ≈ a
 end
 
 @testitem "Integer destinations" setup = [Setup] begin

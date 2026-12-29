@@ -174,7 +174,8 @@ negdims(dims, n) = filter(i -> !(i in dims), ntuple(identity, n))
 end
 
 _isinteger(::Type{T}) where {T} = T <: Union{Missing,Integer} && T !== Missing
-_floattype(A) = _isinteger(A) ? float(A) : A
+_floattype(A, ps) = _isinteger(A) ? float(A) : A
+_floattype(::Type{<:Rational}, ps) = promote_type(eltype.(ps)...) # Keep exact estimates when possible
 _scalartype(x) = eltype(x) === Any ? Float64 : typeof(float(real(one(eltype(x)))))
 _estimate(f, x) = f(x)
 
@@ -197,7 +198,7 @@ function fit!(T::AbstractNormalization, X::AbstractArray; dims=Normalization.dim
     nothing
 end
 
-_paramtype(N, X, ps) = _floattype(eltype(X))
+_paramtype(N, X, ps) = _floattype(eltype(X), ps)
 _fitted(::Type{N}, X, dims, ps) where {N<:AbstractNormalization} = N{_paramtype(N, X, ps)}(dims, ps)
 _fitted(::Type{N}, X, dims, ps) where {T,N<:AbstractNormalization{T}} = N(dims, ps)
 function fit(::Type{N}, X::AbstractArray; dims=nothing) where {N<:AbstractNormalization}
@@ -220,7 +221,7 @@ end
 normalize!(X, T::NormUnion; kwargs...) = normalize!(X, X, T; kwargs...)
 
 _outputtype(f, A, T) = _outputtype(f, A, eltype(typeof(T)), T) # From the type, for inference
-_outputtype(f, A, P, T) = _floattype(A)
+_outputtype(f, A, P, T) = _floattype(A, params(T))
 function normalize(X::AbstractArray{A}, T::AbstractNormalization; kwargs...) where {A}
     isfit(T) || fit!(T, X) # The output type can depend on the units of the parameters
     Y = similar(X, _outputtype(forward, A, T))
