@@ -2,23 +2,37 @@ module DataFramesExt
 using DataFrames
 using Normalization
 
-import Normalization: fit!, fit, normalize!, denormalize!, negdims, NormUnion
+import Normalization: fit!, fit, normalize, normalize!, denormalize, denormalize!, NormUnion,
+                      _isinteger, _outputtype, forward, inverse
 
 function fit!(T::AbstractNormalization, Y::AbstractDataFrame; kwargs...)
     X = DataFrames.Tables.matrix(Y)
-    𝒳 = eltype(X)
-    𝒯 = eltype(T)
-    𝒳 == 𝒯 || throw(error("$T with eltype $𝒯 type does not match data type $𝒳"))
-
     fit!(T, X; kwargs...)
 end
 
-function fit(T::Union{<:AbstractNormalization,<:Type{<:AbstractNormalization}}, Y::AbstractDataFrame; kwargs...)
+function fit(T::NormUnion, Y::AbstractDataFrame; kwargs...)
     X = DataFrames.Tables.matrix(Y)
     fit(T, X; kwargs...)
 end
 
-function normalize!(Y::AbstractDataFrame, T::AbstractNormalization; kwargs...)
+function _transform(f!, f, Y, T; kwargs...)
+    X = DataFrames.Tables.matrix(Y)
+    f === forward && !isfit(T) && fit!(T, X)
+    A = _outputtype(f, eltype(X), T)
+    Z = A == eltype(X) ? X : similar(X, A)
+    f!(Z, X, T; kwargs...)
+    result = if all(x -> eltype(x) == A, eachcol(Y))
+        similar(Y)
+    else
+        mapcols(x -> similar(x, _outputtype(f, eltype(x), T)), Y)
+    end
+    result .= Z
+end
+normalize(Y::AbstractDataFrame, T::AbstractNormalization; kwargs...) = _transform(normalize!, forward, Y, T; kwargs...)
+denormalize(Y::AbstractDataFrame, T::AbstractNormalization) = _transform(denormalize!, inverse, Y, T)
+
+function normalize!(Y::AbstractDataFrame, T::NormUnion; kwargs...)
+    any(x -> _isinteger(eltype(x)), eachcol(Y)) && throw(ArgumentError("Cannot normalize into an integer column"))
     X = DataFrames.Tables.matrix(Y)
     normalize!(X, T; kwargs...)
     Y .= X

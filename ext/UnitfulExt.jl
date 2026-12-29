@@ -1,37 +1,32 @@
 module UnitfulExt
 using Unitful
-import Normalization: normalize, normalize!, denormalize, denormalize!, AbstractNormalization, params, params!, dims, NotFitError, mapdims!, forward, inverse, estimators, fit, dimparams, negdims
+import Normalization: AbstractModifier, normalization, estimators, _fitted, _rewrap, _isinteger, _nonnan, _estimate, _outputtype, _paramtype, _step, params, std
 
-function fit(::Type{𝒯}, X::AbstractArray{A}; kwargs...) where {A<:Quantity,𝒯<:AbstractNormalization}
-    pu = map(estimators(𝒯)) do f
-        f(X[1:5]) # A little slice to get the right eltype
-    end
-    fit(𝒯{eltype(pu)}, X; kwargs...)
+_isinteger(::Type{T}) where {T<:Union{Missing,Quantity{<:Integer}}} = T !== Missing
+_nonnan(x::AbstractArray{<:Quantity}) = filter(!isnan, x) # Statistics.std needs an array for quantities
+_estimate(::typeof(std), x::AbstractArray{Q}) where {Q<:Union{Missing,Quantity}} = isempty(x) ? zero(Q) / 0 : std(x)
+_step(T, dx::Quantity) = convert(Quantity{T}, dx)
+
+const MaybeQuantity = Union{Missing,Quantity}
+_paramtype(N, X::AbstractArray{<:MaybeQuantity}, ps) = typejoin(map(eltype, ps)...)
+function _paramtype(N, X::AbstractArray{A}, ps) where {A<:Quantity}
+    isconcretetype(A) || return typejoin(map(eltype, ps)...)
+    x = fill(oneunit(float(A)), 2) # Estimators such as var change the units
+    typejoin(map(f -> typeof(_estimate(f, x)), estimators(N))...)
 end
-function fit(::Type{𝒯}, X::AbstractArray{A}; dims=nothing) where {A<:Quantity,T,𝒯<:AbstractNormalization{T}}
-    dims, nps = dimparams(dims, X)
-    Xs = eachslice(X; dims=negdims(dims, ndims(X)), drop=false)
-    ps = map(estimators(𝒯)) do f
-        reshape(map(f, Xs), nps...)
-    end
-    𝒯(dims, ps)
-end
-function normalize(X::AbstractArray{<:Quantity}, T::AbstractNormalization; kwargs...)
-    # * Infer the units by applying one element
-    pu = map(estimators(T)) do f
-        f(X[1:5]) # A little slice to get the right eltype
-    end
-    u = forward(T)(pu...)(first(X)) |> eltype
-    Y = similar(X, u)
-    normalize!(Y, X, T; kwargs...)
-    return Y
+function _fitted(::Type{M}, X::AbstractArray{<:MaybeQuantity}, dims, ps) where {M<:AbstractModifier}
+    _rewrap(M, _fitted(normalization(M), X, dims, ps)) # Denormalizing needs the units in the type
 end
 
-function denormalize(X::AbstractArray, T::AbstractNormalization{<:Quantity}; kwargs...)
-    pu = inverse(T)(params(T)...)(first(X)) # Get the right eltype
-    Y = similar(X, eltype(pu))
-    denormalize!(Y, X, T; kwargs...)
-    return Y
+_outputtype(f, ::Type{A}, ::Type{P}, T) where {A<:MaybeQuantity,P} = _unittype(f, A, T)
+_outputtype(f, ::Type{A}, ::Type{P}, T) where {A,P<:MaybeQuantity} = _unittype(f, A, T)
+_outputtype(f, ::Type{A}, ::Type{P}, T) where {A<:MaybeQuantity,P<:MaybeQuantity} = _unittype(f, A, T)
+_oneunit(p::AbstractArray{P}) where {P} = oneunit(isconcretetype(nonmissingtype(P)) ? P : first(p))
+_hasmissing(::AbstractArray{P}) where {P} = Missing <: P # Dispatch on P, since eltype(p) is not inferred for an abstract p
+function _unittype(f, A, T)
+    u = unit(f(T)(map(_oneunit, params(T))...)(oneunit(float(A))))
+    R = typeof(one(float(A)) * u)
+    Missing <: A || any(_hasmissing, params(T)) ? Union{Missing,R} : R
 end
 
 end # module
