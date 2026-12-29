@@ -56,6 +56,9 @@ normalize!(_X, N) # Normalizes in-place, updating _X
 Y = normalize(X, N) # Normalizes out-of-place, returning a new array
 normalize(X, ZScore; dims=1) # For convenience, fits and then normalizes
 ```
+`normalize` returns floats for an array of integers. The other functions do not convert
+integers, so use `float(X)` with `fit` and `normalize!`.
+
 For most normalizations, there is a corresponding denormalization that
 transforms data to the original space.
 ```julia
@@ -199,10 +202,17 @@ end
 fit(N::AbstractNormalization, X::AbstractArray{A}; dims=Normalization.dims(N)) where {A} = fit(typeof(N), X; dims)
 
 # * Normalizations
+const IntegerArray = AbstractArray{<:Union{Missing,Integer}}
+_widen(x) = x
+_widen(x::Base.BitInteger64) = widen(x)
+_widen(p::AbstractArray) = p
+_widen(p::IntegerArray) = map(_widen, p)
+mapparams(X, T) = X isa IntegerArray ? params(T) : map(_widen, params(T)) # Differences of e.g. Int8 parameters can overflow
+
 function normalize!(Z::AbstractArray, X::AbstractArray, T::AbstractNormalization)
     dims = Normalization.dims(T)
     isfit(T) || fit!(T, X; dims)
-    mapdims!(Z, forward(T), X, params(T); dims)
+    mapdims!(Z, forward(T), X, mapparams(X, T); dims)
     return nothing
 end
 function normalize!(Z, X, ::Type{𝒯}; kwargs...) where {𝒯 <: AbstractNormalization}
@@ -210,19 +220,32 @@ function normalize!(Z, X, ::Type{𝒯}; kwargs...) where {𝒯 <: AbstractNormal
 end
 normalize!(X, T::NormUnion; kwargs...) = normalize!(X, X, T; kwargs...)
 
+_floatcopy(X) = copy(X)
+function _floatcopy(X::IntegerArray)
+    T = eltype(X)
+    isconcretetype(nonmissingtype(T)) ? copyto!(similar(X, float(T)), X) : copy(X)
+end
+
 function normalize(X, T::AbstractNormalization; kwargs...)
-    Y = copy(X)
+    X isa IntegerArray && !isfit(T) && eltype(T) == eltype(X) && fit!(T, copy(X)) # `fit!` needs matching eltypes
+    Y = _floatcopy(X)
     normalize!(Y, T; kwargs...)
     return Y
 end
 function normalize(X, ::Type{𝒯}; kwargs...) where {𝒯 <: AbstractNormalization}
     normalize(X, fit(𝒯, X; kwargs...))
 end
+function normalize(X::IntegerArray, ::Type{𝒯}; kwargs...) where {𝒯 <: AbstractNormalization}
+    𝒯 <: AbstractNormalization{<:Union{Missing,Integer}} && return normalize(X, fit(𝒯, X; kwargs...))
+    Y = _floatcopy(X)
+    normalize!(Y, fit(𝒯, Y; kwargs...))
+    return Y
+end
 
 NotFitError() = error("Cannot denormalize with a normalization that has not been fitted")
 function denormalize!(Z::AbstractArray, X::AbstractArray, T::AbstractNormalization)
     isfit(T) || NotFitError()
-    mapdims!(Z, inverse(T), X, params(T); dims=Normalization.dims(T))
+    mapdims!(Z, inverse(T), X, mapparams(X, T); dims=Normalization.dims(T))
     return nothing
 end
 function denormalize!(Z, X,::Type{𝒯}; dims=nothing) where {𝒯 <: AbstractNormalization}
