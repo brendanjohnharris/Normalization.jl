@@ -3,7 +3,7 @@ using DataFrames
 using Normalization
 
 import Normalization: fit!, fit, normalize, normalize!, denormalize, denormalize!, NormUnion,
-                      _isinteger, _outputtype, forward, inverse
+                      _outputtype, forward, inverse, NotFitError
 
 function fit!(T::AbstractNormalization, Y::AbstractDataFrame; kwargs...)
     X = DataFrames.Tables.matrix(Y)
@@ -17,7 +17,7 @@ end
 
 function _transform(f!, f, Y, T; kwargs...)
     X = DataFrames.Tables.matrix(Y)
-    f === forward && !isfit(T) && fit!(T, X)
+    isfit(T) || (f === forward ? fit!(T, X) : NotFitError())
     A = _outputtype(f, eltype(X), T)
     Z = A == eltype(X) ? X : similar(X, A)
     f!(Z, X, T; kwargs...)
@@ -32,7 +32,6 @@ normalize(Y::AbstractDataFrame, T::AbstractNormalization; kwargs...) = _transfor
 denormalize(Y::AbstractDataFrame, T::AbstractNormalization) = _transform(denormalize!, inverse, Y, T)
 
 function normalize!(Y::AbstractDataFrame, T::NormUnion; kwargs...)
-    any(x -> _isinteger(eltype(x)), eachcol(Y)) && throw(ArgumentError("Cannot normalize into an integer column"))
     X = DataFrames.Tables.matrix(Y)
     normalize!(X, T; kwargs...)
     Y .= X

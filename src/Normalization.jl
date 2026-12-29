@@ -114,15 +114,15 @@ isfit(::Type{N}) where {N<:AbstractNormalization} = false
 dims(N::AbstractNormalization) = N.dims
 params(N::AbstractNormalization) = N.p
 normalization(N::AbstractNormalization) = N
-isfit(T::AbstractNormalization) = !any(isempty, params(T))
+isfit(T::AbstractNormalization) = !all(isempty, params(T))
 
 # * Mutators
 function dims!(N::AbstractNormalization, ds)
-    N.dims = ds
+    normalization(N).dims = ds
 end
 function params!(N::AbstractNormalization, ps)
-    all(p -> size(p) == size(first(ps)), ps) || error("Inconsistent parameter dimensions")
-    N.p = ps
+    all(x->x==ps[1], length.(ps)) && error("Inconsistent parameter dimensions")
+    normalization(N).p = ps
 end
 
 function __mapdims!(z, f, x, y)
@@ -135,9 +135,10 @@ function _mapdims!(zs::Slices{<:AbstractArray}, f, xs::Slices{<:AbstractArray}, 
     end
 end
 function mapdims!(z, f, x::AbstractArray{T, n}, y; dims) where {T, n}
-    size(z) == size(x) || throw(DimensionMismatch("Input and output sizes must match"))
-    dims, _ = dimparams(dims, x)
-    length(dims) == n && return __mapdims!(z, f, x, y)
+    isnothing(dims) && (dims = 1:n)
+    all(<=(n), dims) || error("A chosen dimension is greater than the number of dimensions of the reference array")
+    unique(dims) == [dims...] || error("Repeated dimensions")
+    length(dims) == n && return __mapdims!(z, f, x, y) # ? Shortcut for global normalisation
     all(all(size.(y, i) .== 1) for i ∈ dims) || error("Inconsistent dimensions; dimensions $dims must have size 1")
 
     negs = negdims(dims, n)
@@ -160,12 +161,13 @@ negdims(dims, n) = filter(i -> !(i in dims), ntuple(identity, n))
     nd = ndims(X)
     if dims === nothing
         dims = collect(1:nd)
+    else
+        (isempty(dims) || maximum(dims) ≤ nd) ||
+            throw(DimensionMismatch("Chosen dimension is greater than ndims(X)=$nd"))
     end
     sz  = size(X)
     flag = ntuple(i -> 0, nd)
     for d in dims
-        1 ≤ d ≤ nd || throw(DimensionMismatch("Chosen dimension outside 1:$nd"))
-        iszero(flag[d]) || error("Repeated dimensions")
         @inbounds flag = Base.setindex(flag, 1, d)
     end
     nps = ntuple(i -> (flag[i] == 1 ? 1 : sz[i]), nd)
@@ -174,16 +176,14 @@ negdims(dims, n) = filter(i -> !(i in dims), ntuple(identity, n))
 end
 
 _isinteger(::Type{T}) where {T} = T <: Union{Missing,Integer} && T !== Missing
-_floattype(A, ps) = _isinteger(A) ? float(A) : A
-_floattype(::Type{<:Rational}, ps) = promote_type(eltype.(ps)...) # Keep exact estimates when possible
-_scalartype(x) = eltype(x) === Any ? Float64 : typeof(float(one(eltype(x))))
+_floattype(A) = _isinteger(A) ? float(A) : A
+_scalartype(x) = eltype(x) === Any ? Float64 : typeof(float(real(one(eltype(x)))))
 _estimate(f, x) = f(x)
 
 function _estimates(T, X, dims)
     dims, nps = dimparams(dims, X)
     _isinteger(eltype(X)) && (X = float(X)) # Avoid overflow before reductions such as sum(abs2, X)
-    negs = length(dims) == ndims(X) ? () : negdims(dims, ndims(X))
-    Xs = eachslice(X; dims=negs, drop=false)
+    Xs = eachslice(X; dims=negdims(dims, ndims(X)), drop=false)
     return dims, _estimates(estimators(T), Xs, nps)
 end
 function _estimates(fs::Tuple, Xs::Slices, nps)
@@ -192,14 +192,15 @@ function _estimates(fs::Tuple, Xs::Slices, nps)
     end
 end
 
-function fit!(T::AbstractNormalization, X::AbstractArray; dims=Normalization.dims(T))
+function fit!(T::AbstractNormalization, X::AbstractArray{A}; dims=Normalization.dims(T)) where {A}
+    eltype(T) in (A, Any) || _isinteger(A) || throw(TypeError(:fit!, "Normalization", eltype(T), X))
     dims, ps = _estimates(T, X, dims)
     params!(T, ps)
     dims!(T, dims)
     nothing
 end
 
-_paramtype(N, X, ps) = _floattype(eltype(X), ps)
+_paramtype(N, X, ps) = _floattype(eltype(X))
 _fitted(::Type{N}, X, dims, ps) where {N<:AbstractNormalization} = N{_paramtype(N, X, ps)}(dims, ps)
 _fitted(::Type{N}, X, dims, ps) where {T,N<:AbstractNormalization{T}} = N(dims, ps)
 function fit(::Type{N}, X::AbstractArray; dims=nothing) where {N<:AbstractNormalization}
@@ -210,7 +211,6 @@ fit(N::AbstractNormalization, X::AbstractArray{A}; dims=Normalization.dims(N)) w
 
 # * Normalizations
 function normalize!(Z::AbstractArray, X::AbstractArray, T::AbstractNormalization)
-    _isinteger(eltype(Z)) && throw(ArgumentError("Cannot normalize into an integer array"))
     dims = Normalization.dims(T)
     isfit(T) || fit!(T, X; dims)
     mapdims!(Z, forward(T), X, params(T); dims)
@@ -222,7 +222,7 @@ end
 normalize!(X, T::NormUnion; kwargs...) = normalize!(X, X, T; kwargs...)
 
 _outputtype(f, A, T) = _outputtype(f, A, eltype(typeof(T)), T) # From the type, for inference
-_outputtype(f, A, P, T) = _floattype(A, params(T))
+_outputtype(f, A, P, T) = _floattype(A)
 function normalize(X::AbstractArray{A}, T::AbstractNormalization; kwargs...) where {A}
     isfit(T) || fit!(T, X) # The output type can depend on the units of the parameters
     Y = similar(X, _outputtype(forward, A, T))
@@ -244,6 +244,7 @@ function denormalize!(Z, X,::Type{𝒯}; dims=nothing) where {𝒯 <: AbstractNo
 end
 denormalize!(X, T::NormUnion; kwargs...) = denormalize!(X, X, T; kwargs...)
 function denormalize(X::AbstractArray{A}, T::AbstractNormalization) where {A}
+    isfit(T) || NotFitError()
     Y = similar(X, _outputtype(inverse, A, T))
     denormalize!(Y, X, T)
     return Y

@@ -1,6 +1,6 @@
 module UnitfulExt
 using Unitful
-import Normalization: AbstractModifier, normalization, estimators, _fitted, _rewrap, _isinteger, _nonnan, _estimate, _outputtype, _paramtype, _step, params, std
+import Normalization: estimators, forward, _isinteger, _nonnan, _estimate, _outputtype, _paramtype, _step, params, std
 
 _isinteger(::Type{T}) where {T<:Union{Missing,Quantity{<:Integer}}} = T !== Missing
 _nonnan(x::AbstractArray{<:Quantity}) = filter(!isnan, x) # Statistics.std needs an array for quantities
@@ -8,24 +8,23 @@ _estimate(::typeof(std), x::AbstractArray{Q}) where {Q<:Union{Missing,Quantity}}
 _step(T, dx::Quantity) = convert(Quantity{T}, dx)
 
 const MaybeQuantity = Union{Missing,Quantity}
+_unitparams(N, A) = map(f -> _estimate(f, fill(oneunit(float(A)), 2)), estimators(N)) # Estimators such as var change the units
 _paramtype(N, X::AbstractArray{<:MaybeQuantity}, ps) = typejoin(map(eltype, ps)...)
 function _paramtype(N, X::AbstractArray{A}, ps) where {A<:Quantity}
-    isconcretetype(A) || return typejoin(map(eltype, ps)...)
-    x = fill(oneunit(float(A)), 2) # Estimators such as var change the units
-    typejoin(map(f -> typeof(_estimate(f, x)), estimators(N))...)
-end
-function _fitted(::Type{M}, X::AbstractArray{<:MaybeQuantity}, dims, ps) where {M<:AbstractModifier}
-    _rewrap(M, _fitted(normalization(M), X, dims, ps)) # Denormalizing needs the units in the type
+    isconcretetype(A) ? typejoin(map(typeof, _unitparams(N, A))...) : typejoin(map(eltype, ps)...)
 end
 
 _outputtype(f, ::Type{A}, ::Type{P}, T) where {A<:MaybeQuantity,P} = _unittype(f, A, T)
 _outputtype(f, ::Type{A}, ::Type{P}, T) where {A,P<:MaybeQuantity} = _unittype(f, A, T)
 _outputtype(f, ::Type{A}, ::Type{P}, T) where {A<:MaybeQuantity,P<:MaybeQuantity} = _unittype(f, A, T)
+function _outputtype(f::typeof(forward), ::Type{A}, ::Type{Any}, T) where {A<:Quantity}
+    isconcretetype(A) ? _unittype(f, A, T, _unitparams(T, A)) : _unittype(f, A, T) # The type of T lacks the units
+end
 _oneunit(p::AbstractArray{P}) where {P} = oneunit(isconcretetype(nonmissingtype(P)) ? P : first(p))
 _hasmissing(::AbstractArray{P}) where {P} = Missing <: P # Dispatch on P, since eltype(p) is not inferred for an abstract p
+_unittype(f, A, T, ps) = typeof(one(float(A)) * unit(f(T)(ps...)(oneunit(float(A)))))
 function _unittype(f, A, T)
-    u = unit(f(T)(map(_oneunit, params(T))...)(oneunit(float(A))))
-    R = typeof(one(float(A)) * u)
+    R = _unittype(f, A, T, map(_oneunit, params(T)))
     Missing <: A || any(_hasmissing, params(T)) ? Union{Missing,R} : R
 end
 

@@ -12,8 +12,7 @@ export ZScore,
     MinMaxClip
 
 function halfstd(x, args...; kwargs...)
-    T = _scalartype(x)
-    std(x, args...; kwargs...) ./ sqrt(1 - 2 / T(π))
+    std(x, args...; kwargs...) ./ convert(_scalartype(x), sqrt(1 - (2 / π)))
 end
 
 # * invertible normalizations
