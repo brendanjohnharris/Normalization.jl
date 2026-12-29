@@ -31,7 +31,7 @@ In the examples below we use the `ZScore` normalization, but the same syntax app
 ### Fit to a type
 ```julia
 X = randn(100, 10)
-N = fit(ZScore, X; dims=nothing) # Infer the parameter type
+N = fit(ZScore, X; dims=nothing) # eltype inferred from X
 N = fit(ZScore{Float32}, X; dims=nothing) # eltype set to Float32
 N isa AbstractNormalization && N isa ZScore # Returns a concrete AbstractNormalization
 ```
@@ -56,10 +56,6 @@ normalize!(_X, N) # Normalizes in-place, updating _X
 Y = normalize(X, N) # Normalizes out-of-place, returning a new array
 normalize(X, ZScore; dims=1) # For convenience, fits and then normalizes
 ```
-Integer inputs use `float(eltype(X))` by default. Float32 inputs keep Float32 precision.
-For integer data, use `normalize(X, N)` or supply a floating-point destination to `normalize!(Y, X, N)`.
-An integer destination throws an error, and stays unchanged, unless every result is an integer.
-
 For most normalizations, there is a corresponding denormalization that
 transforms data to the original space.
 ```julia
@@ -135,35 +131,21 @@ function _mapdims!(zs::Slices{<:AbstractArray}, f, xs::Slices{<:AbstractArray}, 
         __mapdims!(zs[i], f, xs[i], y)
     end
 end
-
-# * Integer destinations: check every result before writing any, without a temporary array
-_fits(A, v) = ismissing(v) ? Missing <: A : _isin(v, nonmissingtype(A))
-_isin(v, ::Type{A}) where {A} = isinteger(v) && (A <: BigInt || !isconcretetype(A) || typemin(A) <= v <= typemax(A))
-_integererror() = throw(ArgumentError("Some results do not fit in an integer array. Convert the array with `float(x)` first, or use `normalize(x, N)`, which returns a new array."))
-function _checkinteger(::Type{A}, f, x, ys) where {A}
-    slices = CartesianIndices(first(ys)) # Parameters have size 1 along normalized dimensions
-    for i in slices
-        g = f(map(y -> y[i], ys)...)
-        js = CartesianIndices(map((j, m, n) -> m == n ? (j:j) : (1:n), Tuple(i), size(slices), size(x)))
-        all(j -> _fits(A, g(x[j])), js) || _integererror()
-    end
-end
-
 function mapdims!(z, f, x::AbstractArray{T, n}, y; dims) where {T, n}
-    size(z) == size(x) || throw(DimensionMismatch("Input and output sizes must match"))
+    length(z) == length(x) || throw(DimensionMismatch("Input and output must have the same length"))
     isnothing(dims) && (dims = 1:n)
-    all(<=(n), dims) || error("A chosen dimension is greater than the number of dimensions of the reference array")
+     max(dims...) <= n || error("A chosen dimension is greater than the number of dimensions of the reference array")
     unique(dims) == [dims...] || error("Repeated dimensions")
+    length(dims) == n && return __mapdims!(z, f, x, y) # ? Shortcut for global normalisation
     all(all(size.(y, i) .== 1) for i ∈ dims) || error("Inconsistent dimensions; dimensions $dims must have size 1")
 
     negs = negdims(dims, n)
     all(all(size(x, i) .== size.(y, i)) for i ∈ negs) || error("Inconsistent dimensions; dimensions $negs must have size $(size(x)[collect(negs)])")
-    _isinteger(eltype(z)) && _checkinteger(eltype(z), f, x, y)
-    isempty(negs) && return __mapdims!(z, f, x, y) # ? Shortcut for global normalisation
 
     xs = eachslice(x; dims=negs)
     zs = eachslice(z; dims=negs)
     ys = eachslice.(y; dims=negs)
+    length(zs) == length(xs) || throw(DimensionMismatch("Input and output must have the same number of slices"))
     _mapdims!(zs, f, xs, ys)
 end
 
@@ -173,7 +155,7 @@ mapdims!(f, x, y; kwargs...) = mapdims!(x, f, x, y; kwargs...)
 # * Fitting
 reshape(args...; kwargs...) = Base.reshape(args...; kwargs...)
 reshape(x::Number, dims...) = reshape([x], dims...)
-negdims(dims, n) = filter(i -> !(i in dims), ntuple(identity, n))
+negdims(dims, n)::NTuple{N, Integer} where {N} = filter(i->!(i in dims), 1:n) |> Tuple
 @inline function dimparams(dims, X)
     nd = ndims(X)
     if dims === nothing
@@ -191,40 +173,30 @@ negdims(dims, n) = filter(i -> !(i in dims), ntuple(identity, n))
 
     return dims, nps
 end
+function fit!(T::AbstractNormalization, X::AbstractArray{A}; dims=Normalization.dims(T)) where {A}
+    eltype(T) == A || throw(TypeError(:fit!, "Normalization", eltype(T), X))
 
-_isinteger(::Type{T}) where {T} = T <: Union{Missing,Integer} && T !== Missing
-_floattype(A) = _isinteger(A) ? float(A) : A
-_scalartype(x) = eltype(x) === Any ? Float64 : typeof(float(real(one(eltype(x)))))
-_estimate(f, x) = f(x)
-_float(x) = x
-_float(x::Integer) = float(x)
-
-function _estimates(T, X, dims)
     dims, nps = dimparams(dims, X)
     Xs = eachslice(X; dims=negdims(dims, ndims(X)), drop=false)
-    return dims, _estimates(estimators(T), Xs, nps)
-end
-function _estimates(fs::Tuple, Xs::Slices, nps)
-    map(fs) do f
-        p = reshape(map(x -> _estimate(f, x), Xs), nps...)
-        _isinteger(eltype(p)) ? float(p) : p # Such as the minimum of integers
+    ps = map(estimators(T)) do f
+        reshape(map(f, Xs), nps...)
     end
-end
 
-function fit!(T::AbstractNormalization, X::AbstractArray{A}; dims=Normalization.dims(T)) where {A}
-    eltype(T) in (A, Any) || _isinteger(A) || throw(TypeError(:fit!, "Normalization", eltype(T), X))
-    dims, ps = _estimates(T, X, dims)
-    params!(T, ps)
     dims!(T, dims)
+    params!(T, ps)
     nothing
 end
 
-_paramtype(N, X, ps) = _floattype(eltype(X))
-_fitted(::Type{N}, X, dims, ps) where {N<:AbstractNormalization} = N{_paramtype(N, X, ps)}(dims, ps)
-_fitted(::Type{N}, X, dims, ps) where {T,N<:AbstractNormalization{T}} = N(dims, ps)
-function fit(::Type{N}, X::AbstractArray; dims=nothing) where {N<:AbstractNormalization}
-    dims, ps = _estimates(N, X, dims)
-    _fitted(N, X, dims, ps)
+function fit(::Type{𝒯}, X::AbstractArray{A}; dims=nothing) where {A,T,𝒯<:AbstractNormalization{T}}
+    dims, nps = dimparams(dims, X)
+    Xs = eachslice(X; dims=negdims(dims, ndims(X)), drop=false)
+    ps = map(estimators(𝒯)) do f
+        reshape(map(f, Xs), nps...)
+    end
+    𝒯(dims, ps)
+end
+function fit(::Type{𝒯}, X::AbstractArray{A}; kwargs...) where {A,𝒯<:AbstractNormalization}
+    fit(𝒯{A}, X; kwargs...)
 end
 fit(N::AbstractNormalization, X::AbstractArray{A}; dims=Normalization.dims(N)) where {A} = fit(typeof(N), X; dims)
 
@@ -240,12 +212,9 @@ function normalize!(Z, X, ::Type{𝒯}; kwargs...) where {𝒯 <: AbstractNormal
 end
 normalize!(X, T::NormUnion; kwargs...) = normalize!(X, X, T; kwargs...)
 
-_outputtype(f, A, T) = _outputtype(f, A, eltype(typeof(T)), T) # From the type, for inference
-_outputtype(f, A, P, T) = _floattype(A)
-function normalize(X::AbstractArray{A}, T::AbstractNormalization; kwargs...) where {A}
-    isfit(T) || fit!(T, X) # The output type can depend on the units of the parameters
-    Y = similar(X, _outputtype(forward, A, T))
-    normalize!(Y, X, T; kwargs...)
+function normalize(X, T::AbstractNormalization; kwargs...)
+    Y = copy(X)
+    normalize!(Y, T; kwargs...)
     return Y
 end
 function normalize(X, ::Type{𝒯}; kwargs...) where {𝒯 <: AbstractNormalization}
@@ -262,12 +231,6 @@ function denormalize!(Z, X,::Type{𝒯}; dims=nothing) where {𝒯 <: AbstractNo
     NotFitError()
 end
 denormalize!(X, T::NormUnion; kwargs...) = denormalize!(X, X, T; kwargs...)
-function denormalize(X::AbstractArray{A}, T::AbstractNormalization) where {A}
-    isfit(T) || NotFitError()
-    Y = similar(X, _outputtype(inverse, A, T))
-    denormalize!(Y, X, T)
-    return Y
-end
 function denormalize(X, args...)
     Y = copy(X)
     denormalize!(Y, args...)

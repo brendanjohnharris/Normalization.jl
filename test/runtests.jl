@@ -45,6 +45,25 @@ end
     @test X ≈ _X .^ 2 .+ Y .^ 2
 end
 
+@testitem "Mismatched sizes" setup = [Setup] begin
+    x = [1.0, 2.0, 3.0]
+    T = fit(Center, x)
+    for z in (zeros(2), zeros(4))
+        @test_throws DimensionMismatch normalize!(z, x, T)
+        @test_throws DimensionMismatch denormalize!(z, x, T)
+        @test all(iszero, z)
+    end
+    z = zeros(3, 1)
+    normalize!(z, x, T)
+    @test vec(z) == [-1, 0, 1]
+
+    X = [1.0 2.0; 3.0 4.0; 5.0 9.0]
+    @test_throws DimensionMismatch normalize!(zeros(2, 3), X, fit(Center, X; dims=1))
+    Z = zeros(3, 2, 1)
+    normalize!(Z, X, fit(Center, X; dims=1))
+    @test Z[:, :, 1] == normalize(X, Center; dims=1)
+end
+
 @testitem "Constructor" setup = [Setup] begin
     p = ([0], [1])
     dims = 1
@@ -715,236 +734,4 @@ end
     Z = normalize(X, T)
     @test_nowarn normalize!(X, T)
     @test X ≈ Z
-end
-
-@testitem "Integer estimates and results" setup = [Setup] begin
-    x = [1, 2, 4]
-    for N in (ZScore, HalfZScore, Sigmoid, MinMax, Center, UnitEnergy, UnitPower,
-              Robust{ZScore}, Mixed{ZScore}, NaNSafe{ZScore}, OutlierSuppress, MinMaxClip)
-        T = @inferred fit(N, x)
-        y = @inferred normalize(x, T)
-        @test eltype(T) == eltype(y) == float(eltype(x))
-        @test y ≈ normalize(float(x), N)
-        N in (OutlierSuppress, MinMaxClip) || @test denormalize(y, T) ≈ x
-    end
-    @test x == [1, 2, 4]
-    z = [0, 1]
-    normalize!(z, MinMax) # Whole-number results fit in an integer array
-    @test z == [0, 1]
-    @test denormalize([0, 1], fit(MinMax, x)) == [1, 4]
-    a = Int8[60, 70, 80]
-    @test normalize(a, UnitEnergy) ≈ a ./ sqrt(sum(abs2, float(a)))
-    @test normalize(a, UnitPower) ≈ a ./ sqrt(mean(abs2, float(a)))
-end
-
-@testitem "Fitting across element types" setup = [Setup] begin
-    x = reshape(1:6, 3, 2)
-    v = @view x[1:2, :]
-    T = ZScore{float(Int)}(; dims=1)
-    @test normalize(v, T) ≈ normalize(float(v), ZScore; dims=1)
-    @test isfit(T)
-    @test_throws TypeError fit!(T, Float32.(x))
-    @test eltype(fit(ZScore{Float32}, x)) == Float32
-    y = similar(x, float(Int))
-    @test normalize!(y, x, T) === nothing
-    @test denormalize(y, T) ≈ x
-end
-
-@testitem "Float32 modifiers and clipping" setup = [Setup] begin
-    x = Float32[1, 2, 4, 9]
-    for N in (Robust{ZScore}, Mixed{ZScore}, NaNSafe{Robust{ZScore}})
-        T = @inferred fit(N, x)
-        @test eltype(T) == Float32
-        @test all(p -> eltype(p) == Float32, params(T))
-        @test only(params(T)[2]) ≈ SB.iqr(x) / 1.35f0
-        y = @inferred normalize(x, T)
-        @test eltype(y) == Float32
-        @test @inferred(denormalize(y, T)) ≈ x
-    end
-    @test Normalization.forward(OutlierSuppress)(1f0, 2f0)(20f0) === 11f0
-    @test Normalization.forward(MinMaxClip)(1f0, 1f0)(1f0) === 0.5f0
-    @test Normalization.forward(MinMaxClip)(1f0, 2f0)(3f0) === 1f0
-end
-
-@testitem "Short quantities and scalar inverses" setup = [Setup] begin
-    x = Float32[1, 2, 4]u"m"
-    for N in (ZScore, HalfZScore, Center, Robust{ZScore}, Mixed{ZScore})
-        T = @inferred fit(N, x)
-        y = @inferred normalize(x, T)
-        @test eltype(T) == eltype(x)
-        @test eltype(y) == (N == Center ? eltype(x) : Float32)
-        @test @inferred(denormalize(y, T)) ≈ x
-    end
-    T = ZScore{Float32}()
-    @test_throws "has not been fitted" denormalize(x, T)
-    a = [1 3; 2 6]u"m"
-    T = fit(Center, a; dims=1)
-    @test denormalize(normalize(a, T), T) ≈ a
-    @test eltype(T) == float(eltype(a))
-    @test normalize([2]u"m", MinMaxClip) == [0.5]
-    @test isnan(only(normalize(x[1:1], ZScore)))
-    @test isempty(normalize(x[1:0], ZScore))
-    @test isempty(normalize(x[1:0], fit(ZScore, x)))
-end
-
-@testitem "NaN filtering and unitful fallback" setup = [Setup] begin
-    x = Float32[1, NaN, 2, 4]u"m"
-    for N in (NaNSafe{ZScore}, NaNSafe{Robust{ZScore}})
-        T = fit(N, x)
-        y = normalize(x, T)
-        @test eltype(y) == Float32
-        @test isnan(y[2])
-        @test y[[1, 3, 4]] ≈ normalize(Float32[1, 2, 4], N)
-    end
-    @test isnan(only(normalize(x[2:2], NaNSafe{ZScore})))
-    a = [1., 2., 2., 2., 6.]u"m"
-    @test params(fit(Mixed{ZScore}, a)) == params(fit(ZScore, a))
-end
-
-@testitem "Nested modifier refit" setup = [Setup] begin
-    T = NaNSafe{Robust{ZScore{Float32}}}()
-    x = Float32[1 3; NaN 4; 2 6]
-    @test fit!(T, x; dims=1) === nothing
-    @test Normalization.dims(T) == 1
-    @test params(T) == params(fit(NaNSafe{Robust{ZScore}}, x; dims=1))
-    N = NaNSafe{Robust{ZScore}}()
-    a = Float32[1, 2, 4]u"m"
-    y = normalize(a, N)
-    @test eltype(y) == Float32
-    @test eltype(N) == eltype(a)
-    z = similar(a)
-    denormalize!(z, y, N)
-    @test z ≈ a
-end
-
-@testitem "NaN-safe unit energy" setup = [Setup] begin
-    x = Float32[3, NaN, 4]
-    T = fit(NaNSafe{UnitEnergy}, x)
-    @test only(first(params(T))) === 5f0
-    @test isequal(normalize(x, T), Float32[0.6, NaN, 0.8])
-    a = DimArray(x, Ti((2:2:6) .* u"s"))
-    @test only(first(params(fit(NaNSafe{UnitEnergy}, a)))) ≈ sqrt(50f0u"s")
-end
-
-@testitem "Integer DataFrame columns" setup = [Setup] begin
-    x = DataFrame(a=[1, 2, 4], b=[3, 4, 5])
-    T = ZScore{float(Int)}()
-    @test fit!(T, x; dims=1) === nothing
-    y = normalize(x, T)
-    @test names(y) == names(x)
-    @test Matrix(y) ≈ normalize(float(Matrix(x)), ZScore; dims=1)
-    @test Matrix(denormalize(y, T)) ≈ Matrix(x)
-    @test eltype(x.a) == Int
-    @test normalize!(y, ZScore; dims=1) === nothing
-    @test Matrix(y) ≈ normalize(float(Matrix(x)), ZScore; dims=1)
-end
-
-@testitem "Integer DimArray and sampling units" setup = [Setup] begin
-    a = DimArray(reshape(1:6, 3, 2), (Ti(1:3), Y(1:2)))
-    b = normalize(a, ZScore; dims=1)
-    @test b isa DimArray
-    @test lookup(b) == lookup(a)
-    @test parent(b) ≈ normalize(float(parent(a)), ZScore; dims=1)
-    x = DimArray(Float32[1, 2, 4]u"V", Ti((1.0:3.0) .* u"s"))
-    T = fit(UnitEnergy, x)
-    y = normalize(x, T)
-    @test typeof(one(eltype(T))) == typeof(one(eltype(y))) == Float32
-    @test Normalization.rootenergy(y) ≈ 1
-    @test denormalize(y, T) ≈ x
-end
-
-@testitem "Nullable estimates" setup = [Setup] begin
-    a = Union{Missing,Int}[1, 2, 4]
-    @test eltype(normalize(a, ZScore)) == float(eltype(a))
-    a[2] = missing
-    @test all(ismissing, normalize(a, NaNSafe{ZScore}))
-end
-
-@testitem "Nullable quantities in a DataFrame" setup = [Setup] begin
-    a = Union{Missing,typeof(1f0u"m")}[1f0u"m", 2f0u"m", 4f0u"m"]
-    x = DataFrame(; a)
-    T = fit(ZScore, x)
-    y = normalize(x, T)
-    @test eltype(y.a) == Union{Missing,Float32}
-    @test all(denormalize(y, T).a .≈ a)
-    a .= NaN32 * u"m"
-    @test all(isnan, normalize(a, NaNSafe{ZScore}))
-end
-
-@testitem "Empty dimensions and ranges" setup = [Setup] begin
-    @test normalize([1., 2.], Center; dims=()) == zeros(2)
-    @test normalize(fill(2.), Center) == fill(0.)
-    @test normalize(1.0:3.0, Center) == [-1., 0., 1.]
-end
-
-@testitem "Custom estimators that change units" setup = [Setup] begin
-    Normalization.@_Normalization VarScale (mean, var) (m, v) -> (x -> (x - m) / sqrt(v))
-    Normalization.@_Normalization VarOnly (var,) v -> (x -> x / v)
-    x = [1.0, 2.0, 4.0]u"m"
-    @test normalize(x, VarScale) ≈ normalize(x, ZScore)
-    @test normalize(x, VarOnly) ≈ x ./ var(x)
-    @test normalize(x, NaNSafe{VarScale}) ≈ normalize(x, ZScore) # Parameters with different units
-end
-
-@testitem "Modifier types" setup = [Setup] begin
-    for M in (Robust, Mixed, NaNSafe)
-        @test isconcretetype(M{ZScore{Float64}})
-        @test typeof(fit(M{ZScore{Float64}}, [1.0, 2.0, 4.0])) === M{ZScore{Float64}}
-        @test typeof(fit(M{ZScore}, [1.0, 2.0, 4.0])) === M{ZScore}
-        x = [1.0, 2.0, 4.0]u"m"
-        T = fit(M{ZScore}, x)
-        @test typeof(T) === M{ZScore{eltype(x)}}
-        @test T isa M{<:ZScore}
-        @test denormalize(normalize(x, T), T) ≈ x
-    end
-end
-
-@testitem "Sparse and rational arrays" setup = [Setup] begin
-    x = sparse([1.0 0; 0 2; 3 0])
-    @test normalize(x, ZScore) ≈ normalize(Matrix(x), ZScore)
-    a = [1//2, 1//3, 1//4]
-    @test normalize(a, ZScore) isa Vector{Rational{Int}}
-    @test normalize(a, MinMax) == [1, 1//3, 0]
-end
-
-@testitem "Integer destinations" setup = [Setup] begin
-    for (x, N, d) in (([1, 2, 4], MinMax, nothing), ([0 1; 1 3; 2 4], MinMax, 1), ([1, 2, 4]u"m", Center, nothing))
-        y = copy(x)
-        @test_throws "Convert the array with `float(x)`" normalize!(y, N; dims=d)
-        @test y == x # Nothing is written
-    end
-    x = [0 1; 4 1; 0 3]
-    @test normalize!(x, MinMax; dims=1) === nothing
-    @test x == [0 0; 1 0; 0 1]
-    z = Int8[0, 0]
-    @test_throws ArgumentError denormalize!(z, [0., 1.], fit(MinMax, [0., 200.])) # Out of range
-    @test iszero(z)
-    a = Union{Missing,Int}[1, missing, 3]
-    normalize!(a, Center{Float64}(nothing, ([2.],)))
-    @test isequal(a, [-1, missing, 1])
-    b = DataFrame(a=Float32[1, 2, 4], b=[3, 4, 6])
-    @test_throws ArgumentError normalize!(b, ZScore; dims=1)
-    @test b.a == [1, 2, 4]
-end
-
-@testitem "Integer data is not copied" setup = [Setup] begin
-    x = repeat([0, 1], 10^5)
-    z = float(x)
-    f(z, x, N) = @allocated normalize!(z, x, N)
-    for N in (ZScore, MinMax, UnitEnergy, UnitPower)
-        f(z, x, N)
-        @test f(z, x, N) < sizeof(x) / 10
-    end
-    f(x, x, MinMax)
-    @test f(x, x, MinMax) < sizeof(x) / 10
-    @test x == repeat([0, 1], 10^5)
-end
-
-@testitem "Mismatched sizes" setup = [Setup] begin
-    x = [1., 2., 4.]
-    for z in (zeros(2), zeros(4))
-        @test_throws DimensionMismatch normalize!(z, x, ZScore)
-        @test_throws DimensionMismatch denormalize!(z, x, fit(Center, x))
-        @test iszero(z)
-    end
 end

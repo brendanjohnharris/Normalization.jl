@@ -24,16 +24,6 @@ Base.eltype(M::AbstractModifier) = eltype(normalization(M))
 Base.eltype(::Type{M}) where {M<:AbstractModifier} = eltype(normalization(M))
 dims(N::AbstractModifier) = N |> normalization |> dims
 params(N::AbstractModifier) = N |> normalization |> params
-dims!(M::AbstractModifier, ds) = dims!(normalization(M), ds)
-function params!(M::AbstractModifier{N}, ps) where {N}
-    if eltype(M) === Any
-        M.normalization = N(dims(M), ps)
-    else
-        params!(normalization(M), ps)
-    end
-end
-_fitted(::Type{M}, X, dims, ps) where {M<:AbstractModifier} = M(_fitted(normalization(M), X, dims, ps))
-_fitted(::Type{M}, X, dims, ps::Tuple{Vararg{AbstractArray{T}}}) where {T,M<:AbstractModifier} = M(dims, ps)
 forward(::Type{N}) where {N<:AbstractModifier} = N |> normalization |> forward
 estimators(::Type{ℳ}) where {ℳ<:AbstractModifier} = error("Estimators undefined for $ℳ")
 
@@ -63,9 +53,8 @@ mutable struct Robust{N<:AbstractNormalization} <: AbstractModifier{N}
 end
 
 function _iqr(x)
-    T = _scalartype(x)
-    l, u = quantile(x, (T(0.25), T(0.75)))
-    (u - l) / T(1.35)
+    l, u = quantile(x, (0.25, 0.75))
+    (u - l) / 1.35 # ? Divide by 1.35 so that std(x) ≈ _iqr(x) when x contains normally distributed values
 end
 
 robust(::typeof(mean)) = median
@@ -83,11 +72,11 @@ mutable struct Mixed{N<:AbstractNormalization} <: AbstractModifier{N}
     normalization::N
     Mixed{N}(norm::N) where {N<:AbstractNormalization} = new{N}(norm)
 end
-mixed(::typeof(mean)) = x -> iszero(_iqr(x)) ? mean(x) : median(x)
+mixed(::typeof(mean)) = x -> (_iqr(x) == 0) ? mean(x) : median(x)
 function mixed(::typeof(std))
     function _mixed(x)
         𝜎 = _iqr(x)
-        iszero(𝜎) ? std(x) : 𝜎
+        𝜎 == 0 ? std(x) : 𝜎
     end
 end
 estimators(::Type{T}) where {N,T<:Mixed{N}} = mixed.(estimators(N))
@@ -104,11 +93,8 @@ mutable struct NaNSafe{N<:AbstractNormalization} <: AbstractModifier{N}
     NaNSafe{N}(norm::N) where {N<:AbstractNormalization} = new{N}(norm)
 end
 
-_nonnan(x) = Iterators.filter(!isnan, x)
-_nonnan(x::AbstractArray{Union{Missing,T}}) where {T} = filter(v -> isnan(v) !== true, x)
-_nanestimate(f, x) = _estimate(f, _nonnan(x))
 function nansafe(f)
-    _apply(slice) = _nanestimate(f, slice)
+    _apply(slice) = f(Iterators.filter(!isnan, slice))
     function g(x; dims=nothing)
         if isnothing(dims)
             return _apply(x)

@@ -36,5 +36,3 @@ data/**
 *.code-workspace
 lcov.info
 .vscode
-.gitnexus/
-.claude/

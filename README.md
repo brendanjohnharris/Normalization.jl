@@ -22,7 +22,7 @@ In the examples below we use the `ZScore` normalization, but the same syntax app
 ### Fit to a type
 ```julia
 X = randn(100, 10)
-N = fit(ZScore, X; dims=nothing) # Infer the parameter type
+N = fit(ZScore, X; dims=nothing) # eltype inferred from X
 N = fit(ZScore{Float32}, X; dims=nothing) # eltype set to Float32
 N isa AbstractNormalization && N isa ZScore # Returns a concrete AbstractNormalization
 ```
@@ -47,10 +47,6 @@ normalize!(_X, N) # Normalizes in-place, updating _X
 Y = normalize(X, N) # Normalizes out-of-place, returning a new array
 normalize(X, ZScore; dims=1) # For convenience, fits and then normalizes
 ```
-Integer inputs use `float(eltype(X))` by default. Float32 inputs keep Float32 precision.
-For integer data, use `normalize(X, N)` or supply a floating-point destination to `normalize!(Y, X, N)`.
-An integer destination throws an error, and stays unchanged, unless every result is an integer.
-
 For most normalizations, there is a corresponding denormalization that
 transforms data to the original space.
 ```julia
@@ -69,14 +65,12 @@ all(std(X; dims=[1, 2]) .≈ 1) # true
 
 ## Normalization methods
 
-Any of these normalizations can replace `ZScore` in the examples above. Only `OutlierSuppress` and `MinMaxClip` lack inverses.
-
+Any of these normalizations will work in place of `ZScore` in the examples above, except that `OutlierSuppress` cannot be denormalized:
 | Normalization | Formula | Description |
 |--|--| -- |
 | `ZScore` | $(x - \mu)/\sigma$ | Subtract the mean and scale by the standard deviation (aka standardization) |
 | `Sigmoid` | $(1 + \exp(-\frac{x-\mu}{\sigma}))^{-1}$ | Map to the interval $(0, 1)$ by applying a sigmoid transformation |
 | `MinMax` | $(x-\inf{x})/(\sup{x}-\inf{x})$ | Scale to the unit interval |
-| `MinMaxClip` | `clamp(MinMax(x), 0, 1)` | Clip to the unit interval, mapping a constant training value to 0.5 |
 | `Center` | $x - \mu$ | Subtract the mean |
 | `UnitEnergy` | $x/\sqrt{\sum x^2 \cdot \Delta t}$ | Scale to have unit energy |
 | `UnitPower` | $x/\sqrt{\langle x^2 \rangle}$ | Scale to have unit average power |
