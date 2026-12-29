@@ -907,3 +907,13 @@ end
     @test_throws ArgumentError normalize!(y, ZScore; dims=1)
     @test y.a == [1, 2, 4]
 end
+
+@testitem "Invalid sizes and dimensions" setup = [Setup] begin
+    x = [1., 2., 4.]
+    z = zeros(2)
+    @test_throws DimensionMismatch normalize!(z, x, ZScore)
+    @test_throws DimensionMismatch denormalize!(z, x, fit(Center, x))
+    @test iszero(z)
+    @test_throws DimensionMismatch fit(ZScore, x; dims=0)
+    @test_throws "Repeated dimensions" fit(ZScore, x; dims=(1, 1))
+end

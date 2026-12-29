@@ -135,9 +135,8 @@ function _mapdims!(zs::Slices{<:AbstractArray}, f, xs::Slices{<:AbstractArray}, 
     end
 end
 function mapdims!(z, f, x::AbstractArray{T, n}, y; dims) where {T, n}
-    isnothing(dims) && (dims = 1:n)
-    all(<=(n), dims) || error("A chosen dimension is greater than the number of dimensions of the reference array")
-    unique(dims) == [dims...] || error("Repeated dimensions")
+    size(z) == size(x) || throw(DimensionMismatch("Input and output sizes must match"))
+    dims, _ = dimparams(dims, x)
     length(dims) == n && return __mapdims!(z, f, x, y) # ? Shortcut for global normalisation
     all(all(size.(y, i) .== 1) for i ∈ dims) || error("Inconsistent dimensions; dimensions $dims must have size 1")
 
@@ -161,13 +160,12 @@ negdims(dims, n) = filter(i -> !(i in dims), ntuple(identity, n))
     nd = ndims(X)
     if dims === nothing
         dims = collect(1:nd)
-    else
-        (isempty(dims) || maximum(dims) ≤ nd) ||
-            throw(DimensionMismatch("Chosen dimension is greater than ndims(X)=$nd"))
     end
     sz  = size(X)
     flag = ntuple(i -> 0, nd)
     for d in dims
+        1 ≤ d ≤ nd || throw(DimensionMismatch("Chosen dimension outside 1:$nd"))
+        iszero(flag[d]) || error("Repeated dimensions")
         @inbounds flag = Base.setindex(flag, 1, d)
     end
     nps = ntuple(i -> (flag[i] == 1 ? 1 : sz[i]), nd)
