@@ -740,7 +740,8 @@ end
     T = ZScore{float(Int)}(; dims=1)
     @test normalize(v, T) ≈ normalize(float(v), ZScore; dims=1)
     @test isfit(T)
-    @test_throws TypeError fit!(T, Float32.(x))
+    @test fit!(T, Float32.(x)) === nothing
+    @test params(T) == params(fit(ZScore{float(Int)}, Float32.(x); dims=1))
     @test eltype(fit(ZScore{Float32}, x)) == Float32
     y = similar(x, float(Int))
     @test normalize!(y, x, T) === nothing

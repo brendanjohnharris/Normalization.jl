@@ -190,8 +190,7 @@ function _estimates(fs::Tuple, Xs::Slices, nps)
     end
 end
 
-function fit!(T::AbstractNormalization, X::AbstractArray{A}; dims=Normalization.dims(T)) where {A}
-    eltype(T) in (A, Any) || _isinteger(A) || throw(TypeError(:fit!, "Normalization", eltype(T), X))
+function fit!(T::AbstractNormalization, X::AbstractArray; dims=Normalization.dims(T))
     dims, ps = _estimates(T, X, dims)
     params!(T, ps)
     dims!(T, dims)
