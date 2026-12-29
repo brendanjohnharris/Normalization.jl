@@ -211,6 +211,7 @@ fit(N::AbstractNormalization, X::AbstractArray{A}; dims=Normalization.dims(N)) w
 
 # * Normalizations
 function normalize!(Z::AbstractArray, X::AbstractArray, T::AbstractNormalization)
+    _isinteger(eltype(Z)) && throw(ArgumentError("Cannot normalize into an integer array"))
     dims = Normalization.dims(T)
     isfit(T) || fit!(T, X; dims)
     mapdims!(Z, forward(T), X, params(T); dims)

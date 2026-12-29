@@ -728,9 +728,6 @@ end
         N in (OutlierSuppress, MinMaxClip) || @test denormalize(y, T) ≈ x
     end
     @test x == [1, 2, 4]
-    z = [0, 1]
-    normalize!(z, MinMax) # Whole-number results fit in an integer array
-    @test z == [0, 1]
     @test denormalize([0, 1], fit(MinMax, x)) == [1, 4]
     a = Int8[60, 70, 80]
     @test normalize(a, UnitEnergy) ≈ a ./ sqrt(sum(abs2, float(a)))
@@ -900,4 +897,13 @@ end
     a = [1//2, 1//3, 1//4]
     @test normalize(a, ZScore) isa Vector{Rational{Int}}
     @test normalize(a, MinMax) == [1, 1//3, 0]
+end
+
+@testitem "Integer destinations" setup = [Setup] begin
+    x = [1, 2, 4]
+    @test_throws ArgumentError normalize!(x, MinMax)
+    @test x == [1, 2, 4]
+    y = DataFrame(a=Float32[1, 2, 4], b=[3, 4, 5])
+    @test_throws ArgumentError normalize!(y, ZScore; dims=1)
+    @test y.a == [1, 2, 4]
 end
