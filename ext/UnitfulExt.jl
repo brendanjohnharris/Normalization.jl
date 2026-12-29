@@ -1,6 +1,6 @@
 module UnitfulExt
 using Unitful
-import Normalization: estimators, forward, _isinteger, _nonnan, _estimate, _outputtype, _paramtype, _step, params, std
+import Normalization: AbstractModifier, normalization, estimators, forward, _fitted, _rewrap, _isinteger, _nonnan, _estimate, _outputtype, _paramtype, _step, params, std
 
 _isinteger(::Type{T}) where {T<:Union{Missing,Quantity{<:Integer}}} = T !== Missing
 _nonnan(x::AbstractArray{<:Quantity}) = filter(!isnan, x) # Statistics.std needs an array for quantities
@@ -13,6 +13,10 @@ _paramtype(N, X::AbstractArray{<:MaybeQuantity}, ps) = typejoin(map(eltype, ps).
 function _paramtype(N, X::AbstractArray{A}, ps) where {A<:Quantity}
     isconcretetype(A) ? typejoin(map(typeof, _unitparams(N, A))...) : typejoin(map(eltype, ps)...)
 end
+
+# Denormalizing needs the units in the type of a fitted modifier
+_fitted(M::Type{<:AbstractModifier}, X::AbstractArray{<:MaybeQuantity}, dims, ps) = _rewrap(M, _fitted(normalization(M), X, dims, ps))
+_fitted(M::Type{<:AbstractModifier}, X::AbstractArray{<:MaybeQuantity}, dims, ps::Tuple{Vararg{AbstractArray{T}}}) where {T} = _rewrap(M, _fitted(normalization(M), X, dims, ps))
 
 _outputtype(f, ::Type{A}, ::Type{P}, T) where {A<:MaybeQuantity,P} = _unittype(f, A, T)
 _outputtype(f, ::Type{A}, ::Type{P}, T) where {A,P<:MaybeQuantity} = _unittype(f, A, T)

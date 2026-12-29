@@ -771,7 +771,7 @@ end
         y = @inferred normalize(x, T)
         @test eltype(T) == eltype(x)
         @test eltype(y) == (N == Center ? eltype(x) : Float32)
-        N in (Robust{ZScore}, Mixed{ZScore}) || @test @inferred(denormalize(y, T)) ≈ x
+        @test @inferred(denormalize(y, T)) ≈ x
     end
     T = ZScore{Float32}()
     @test_throws "has not been fitted" denormalize(x, T)
@@ -888,7 +888,10 @@ end
         @test isconcretetype(M{ZScore{Float64}})
         @test typeof(fit(M{ZScore{Float64}}, [1.0, 2.0, 4.0])) === M{ZScore{Float64}}
         @test typeof(fit(M{ZScore}, [1.0, 2.0, 4.0])) === M{ZScore}
-        @test typeof(fit(M{ZScore}, [1.0, 2.0, 4.0]u"m")) === M{ZScore}
+        x = [1.0, 2.0, 4.0]u"m"
+        T = fit(M{ZScore}, x)
+        @test typeof(T) === M{ZScore{eltype(x)}}
+        @test denormalize(normalize(x, T), T) ≈ x
     end
 end
 

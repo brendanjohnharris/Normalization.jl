@@ -120,3 +120,8 @@ function nansafe(f)
 end
 
 estimators(::Type{T}) where {N,T<:NaNSafe{N}} = nansafe.(estimators(N))
+
+_rewrap(::Type{M}, norm) where {M<:AbstractModifier} = M(norm)
+_rewrap(::Type{<:Robust}, norm) = Robust{typeof(norm)}(norm)
+_rewrap(::Type{<:Mixed}, norm) = Mixed{typeof(norm)}(norm)
+_rewrap(::Type{<:NaNSafe}, norm) = NaNSafe{typeof(norm)}(norm)
