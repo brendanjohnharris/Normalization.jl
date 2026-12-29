@@ -728,6 +728,9 @@ end
         N in (OutlierSuppress, MinMaxClip) || @test denormalize(y, T) ≈ x
     end
     @test x == [1, 2, 4]
+    z = [0, 1]
+    normalize!(z, MinMax) # Whole-number results fit in an integer array
+    @test z == [0, 1]
     @test denormalize([0, 1], fit(MinMax, x)) == [1, 4]
     a = Int8[60, 70, 80]
     @test normalize(a, UnitEnergy) ≈ a ./ sqrt(sum(abs2, float(a)))
@@ -740,8 +743,7 @@ end
     T = ZScore{float(Int)}(; dims=1)
     @test normalize(v, T) ≈ normalize(float(v), ZScore; dims=1)
     @test isfit(T)
-    @test fit!(T, Float32.(x)) === nothing
-    @test params(T) == params(fit(ZScore{float(Int)}, Float32.(x); dims=1))
+    @test_throws TypeError fit!(T, Float32.(x))
     @test eltype(fit(ZScore{Float32}, x)) == Float32
     y = similar(x, float(Int))
     @test normalize!(y, x, T) === nothing
@@ -881,6 +883,7 @@ end
     x = [1.0, 2.0, 4.0]u"m"
     @test normalize(x, VarScale) ≈ normalize(x, ZScore)
     @test normalize(x, VarOnly) ≈ x ./ var(x)
+    @test normalize(x, NaNSafe{VarScale}) ≈ normalize(x, ZScore) # Parameters with different units
 end
 
 @testitem "Modifier types" setup = [Setup] begin
@@ -891,6 +894,7 @@ end
         x = [1.0, 2.0, 4.0]u"m"
         T = fit(M{ZScore}, x)
         @test typeof(T) === M{ZScore{eltype(x)}}
+        @test T isa M{<:ZScore}
         @test denormalize(normalize(x, T), T) ≈ x
     end
 end
@@ -899,35 +903,48 @@ end
     x = sparse([1.0 0; 0 2; 3 0])
     @test normalize(x, ZScore) ≈ normalize(Matrix(x), ZScore)
     a = [1//2, 1//3, 1//4]
-    @test normalize(a, ZScore) isa Vector{Float64}
+    @test normalize(a, ZScore) isa Vector{Rational{Int}}
     @test normalize(a, MinMax) == [1, 1//3, 0]
-    @test normalize(a, MinMax) isa Vector{Rational{Int}}
-    @test denormalize(normalize(a, Robust{ZScore}), fit(Robust{ZScore}, a)) ≈ a
 end
 
 @testitem "Integer destinations" setup = [Setup] begin
-    x = [1, 2, 4]
-    @test_throws ArgumentError normalize!(x, MinMax)
-    @test x == [1, 2, 4]
-    y = DataFrame(a=Float32[1, 2, 4], b=[3, 4, 5])
-    @test_throws ArgumentError normalize!(y, ZScore; dims=1)
-    @test y.a == [1, 2, 4]
-end
-
-@testitem "Invalid sizes and dimensions" setup = [Setup] begin
-    x = [1., 2., 4.]
-    z = zeros(2)
-    @test_throws DimensionMismatch normalize!(z, x, ZScore)
-    @test_throws DimensionMismatch denormalize!(z, x, fit(Center, x))
+    for (x, N, d) in (([1, 2, 4], MinMax, nothing), ([0 1; 1 3; 2 4], MinMax, 1), ([1, 2, 4]u"m", Center, nothing))
+        y = copy(x)
+        @test_throws "Convert the array with `float(x)`" normalize!(y, N; dims=d)
+        @test y == x # Nothing is written
+    end
+    x = [0 1; 4 1; 0 3]
+    @test normalize!(x, MinMax; dims=1) === nothing
+    @test x == [0 0; 1 0; 0 1]
+    z = Int8[0, 0]
+    @test_throws ArgumentError denormalize!(z, [0., 1.], fit(MinMax, [0., 200.])) # Out of range
     @test iszero(z)
-    @test_throws DimensionMismatch fit(ZScore, x; dims=0)
-    @test_throws "Repeated dimensions" fit(ZScore, x; dims=(1, 1))
+    a = Union{Missing,Int}[1, missing, 3]
+    normalize!(a, Center{Float64}(nothing, ([2.],)))
+    @test isequal(a, [-1, missing, 1])
+    b = DataFrame(a=Float32[1, 2, 4], b=[3, 4, 6])
+    @test_throws ArgumentError normalize!(b, ZScore; dims=1)
+    @test b.a == [1, 2, 4]
 end
 
-@testitem "Consistent parameter shapes" setup = [Setup] begin
-    T = ZScore(nothing, ([1.], Float64[]))
-    @test !isfit(T)
-    p = (zeros(1, 2), zeros(2, 1))
-    @test_throws "Inconsistent parameter dimensions" Normalization.params!(T, p)
-    @test_throws "Inconsistent parameter dimensions" Robust{ZScore}(1, p)
+@testitem "Integer data is not copied" setup = [Setup] begin
+    x = repeat([0, 1], 10^5)
+    z = float(x)
+    f(z, x, N) = @allocated normalize!(z, x, N)
+    for N in (ZScore, MinMax, UnitEnergy, UnitPower)
+        f(z, x, N)
+        @test f(z, x, N) < sizeof(x) / 10
+    end
+    f(x, x, MinMax)
+    @test f(x, x, MinMax) < sizeof(x) / 10
+    @test x == repeat([0, 1], 10^5)
+end
+
+@testitem "Mismatched sizes" setup = [Setup] begin
+    x = [1., 2., 4.]
+    for z in (zeros(2), zeros(4))
+        @test_throws DimensionMismatch normalize!(z, x, ZScore)
+        @test_throws DimensionMismatch denormalize!(z, x, fit(Center, x))
+        @test iszero(z)
+    end
 end

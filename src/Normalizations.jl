@@ -56,10 +56,11 @@ end
 @_Normalization Center (mean,) center
 
 _step(T, dx) = convert(T, dx)
-rootenergy(x) = sum(abs2, x) |> sqrt # By default, assume unitless, unit sampling period
+_abs2(x) = _isinteger(eltype(x)) && !isempty(x) ? abs2 ∘ _float : abs2 # Squares of small integers can overflow
+rootenergy(x) = sum(_abs2(x), x) |> sqrt # By default, assume unitless, unit sampling period
 @_Normalization UnitEnergy (rootenergy,) unitenergy
 
-rootpower(x) = sqrt(mean(abs2, x))
+rootpower(x) = sqrt(mean(_abs2(x), x))
 unitpower(r𝑃) = Base.Fix2(/, r𝑃)
 @_Normalization UnitPower (rootpower,) unitpower
 

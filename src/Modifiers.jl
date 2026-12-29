@@ -38,7 +38,7 @@ forward(::Type{N}) where {N<:AbstractModifier} = N |> normalization |> forward
 estimators(::Type{ℳ}) where {ℳ<:AbstractModifier} = error("Estimators undefined for $ℳ")
 
 function (::Type{M})(dims, p::Tuple{Vararg{A}}) where {T,M<:AbstractModifier,A<:AbstractArray{T}}
-    all(x -> size(x) == size(first(p)), p) || error("Inconsistent parameter dimensions")
+    (length(unique(length.(p))) == 1) || throw(error("Inconsistent parameter dimensions"))
     norm = normalization(M)(dims, p) # * Should cascade for nested modifiers
     return M(norm)
 end
@@ -120,8 +120,3 @@ function nansafe(f)
 end
 
 estimators(::Type{T}) where {N,T<:NaNSafe{N}} = nansafe.(estimators(N))
-
-_rewrap(::Type{M}, norm) where {M<:AbstractModifier} = M(norm)
-_rewrap(::Type{<:Robust}, norm) = Robust{typeof(norm)}(norm)
-_rewrap(::Type{<:Mixed}, norm) = Mixed{typeof(norm)}(norm)
-_rewrap(::Type{<:NaNSafe}, norm) = NaNSafe{typeof(norm)}(norm)
